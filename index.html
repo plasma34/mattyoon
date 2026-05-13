@@ -1,0 +1,2028 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>거시-시장 실시간 모니터링 대시보드</title>
+<style>
+/* ============ DESIGN SYSTEM ============ */
+:root {
+  --navy: #1E2761;
+  --navy-light: #2A3675;
+  --ice: #CADCFC;
+  --bg: #F7F8FA;
+  --card: #FFFFFF;
+  --border: #E2E6EE;
+  --text: #1A1F36;
+  --muted: #6B7280;
+  --red: #DC2626;
+  --red-bg: #FEE2E2;
+  --green: #15803D;
+  --green-bg: #DCFCE7;
+  --yellow: #CA8A04;
+  --yellow-bg: #FEF3C7;
+  --gray: #64748B;
+  --gray-bg: #F1F5F9;
+  --accent: #F59E0B;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 8px;
+  min-height: 100vh;
+}
+
+/* ============ TOP HEADER BAR ============ */
+.top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--navy);
+  color: white;
+  padding: 8px 14px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+.top-bar h1 { font-size: 14px; font-weight: 600; }
+.top-bar .sub { font-size: 10px; color: var(--ice); margin-top: 1px; }
+.status-group { display: flex; gap: 14px; align-items: center; }
+.status-item { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.status-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: #22C55E;
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.refresh-btn {
+  background: rgba(255,255,255,0.12);
+  border: 1px solid rgba(255,255,255,0.25);
+  color: white;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.refresh-btn:hover { background: rgba(255,255,255,0.2); }
+.refresh-btn:disabled { opacity: 0.5; cursor: wait; }
+
+/* ============ TIME TRAVEL BAR ============ */
+.time-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.time-bar-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-right: 4px;
+}
+.time-btn {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 9px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.time-btn:hover { background: var(--gray-bg); border-color: var(--gray); }
+.time-btn.active {
+  background: var(--navy);
+  color: white;
+  border-color: var(--navy);
+}
+.time-btn.live.active {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+/* Historical mode visual cues */
+body.historical-mode .ticker .sparkline { display: none; }
+body.historical-mode .badge.live { background: var(--yellow-bg); color: var(--yellow); }
+.mode-banner {
+  display: none;
+  background: var(--yellow-bg);
+  color: var(--yellow);
+  border-left: 3px solid var(--yellow);
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+body.historical-mode .mode-banner { display: flex; justify-content: space-between; align-items: center; }
+
+/* ============ GRID LAYOUT ============ */
+.main-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 8px;
+}
+
+/* Fallback for browsers without CSS Grid (rare in 2026, but safe) */
+@supports not (display: grid) {
+  .main-grid { display: flex; flex-wrap: wrap; }
+  .card { flex: 1 1 100%; }
+}
+
+/* ============ CARD STYLES ============ */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+}
+.card-title {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.card-title .badge {
+  font-size: 9px;
+  background: var(--gray-bg);
+  color: var(--gray);
+  padding: 1px 6px;
+  border-radius: 3px;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+.card-title .badge.live { background: var(--green-bg); color: var(--green); }
+.card-title .badge.static { background: var(--yellow-bg); color: var(--yellow); }
+
+/* ============ MARKET TICKER ROW ============ */
+.span-12 { grid-column: span 12; }
+.span-9 { grid-column: span 9; }
+.span-8 { grid-column: span 8; }
+.span-7 { grid-column: span 7; }
+.span-6 { grid-column: span 6; }
+.span-5 { grid-column: span 5; }
+.span-4 { grid-column: span 4; }
+.span-3 { grid-column: span 3; }
+.span-2 { grid-column: span 2; }
+
+.ticker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+.ticker {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 56px;
+}
+.ticker .symbol {
+  font-size: 9px;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 1px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.ticker .name {
+  font-size: 11px;
+  color: var(--text);
+  font-weight: 500;
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ticker .price {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.3px;
+}
+.ticker .change {
+  font-size: 10px;
+  font-weight: 600;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.ticker .change.up { color: var(--green); }
+.ticker .change.down { color: var(--red); }
+.ticker .change.neutral { color: var(--muted); }
+.ticker .sparkline {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  opacity: 0.85;
+}
+.ticker .loading {
+  display: inline-block;
+  width: 24px; height: 10px;
+  background: linear-gradient(90deg, var(--gray-bg) 0%, var(--border) 50%, var(--gray-bg) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 2px;
+}
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ============ MACRO INDICATORS TABLE ============ */
+.macro-table {
+  width: 100%;
+  font-size: 11px;
+  border-collapse: collapse;
+}
+.macro-table th {
+  text-align: left;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--gray-bg);
+}
+.macro-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.macro-table tr:last-child td { border-bottom: none; }
+.macro-table .label { color: var(--text); font-weight: 500; }
+.macro-table .value { font-weight: 600; text-align: right; }
+.macro-table .delta { text-align: right; font-size: 10px; }
+.macro-table .delta.up { color: var(--green); }
+.macro-table .delta.down { color: var(--red); }
+.macro-table .delta.neutral { color: var(--muted); }
+.macro-table .meta { color: var(--muted); font-size: 10px; }
+
+/* ============ STRESS DIAL ============ */
+.stress-dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 0;
+}
+.stress-value {
+  font-size: 36px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1px;
+  margin-bottom: 4px;
+}
+.stress-label {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 12px;
+  margin-bottom: 8px;
+}
+.stress-meta {
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+.stress-bar {
+  width: 100%;
+  height: 8px;
+  background: linear-gradient(90deg, var(--green) 0%, var(--yellow) 50%, var(--red) 100%);
+  border-radius: 4px;
+  position: relative;
+  margin-top: 8px;
+}
+.stress-marker {
+  position: absolute;
+  top: -3px;
+  width: 4px;
+  height: 14px;
+  background: var(--navy);
+  border-radius: 2px;
+  transition: left 0.5s ease;
+}
+
+/* ============ PREDICTORS TABLE ============ */
+.predictor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+.predictor-row:last-child { border-bottom: none; }
+.predictor-name { font-weight: 500; flex: 1; }
+.predictor-signal {
+  font-size: 9px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.signal-bearish { background: var(--red-bg); color: var(--red); }
+.signal-cautious { background: var(--yellow-bg); color: var(--yellow); }
+.signal-neutral { background: var(--gray-bg); color: var(--gray); }
+.signal-bullish { background: var(--green-bg); color: var(--green); }
+
+/* ============ STRESS POINTS LIST ============ */
+.stress-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stress-point {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: var(--gray-bg);
+  border-radius: 4px;
+  font-size: 11px;
+}
+.stress-point .code {
+  font-size: 9px;
+  font-weight: 700;
+  background: var(--navy);
+  color: white;
+  padding: 2px 5px;
+  border-radius: 3px;
+  min-width: 22px;
+  text-align: center;
+}
+.stress-point .desc { flex: 1; color: var(--text); }
+.stress-point .sig { font-size: 12px; }
+.stress-point.high { background: var(--red-bg); }
+.stress-point.medium { background: var(--yellow-bg); }
+
+/* ============ CHART CONTAINER ============ */
+.chart-wrap {
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-height: 140px;
+}
+
+/* ============ FOOTER ============ */
+.footer {
+  margin-top: 8px;
+  padding: 6px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 10px;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.footer .sources { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ============ MISC ============ */
+.section-header {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--navy);
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--navy);
+}
+
+.note { font-size: 10px; color: var(--muted); margin-top: 4px; }
+
+/* responsive — keep desktop dense; tablet stacks */
+@media (max-width: 1100px) {
+  .span-9, .span-8, .span-7, .span-6, .span-5, .span-4, .span-3 { grid-column: span 12; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============ TOP BAR ============ -->
+<div class="top-bar">
+  <div>
+    <h1>거시-시장 실시간 모니터링 대시보드</h1>
+    <div class="sub">Macro · Market · Sector Signals — 본 종합문서 v1.3 기반</div>
+  </div>
+  <div class="status-group">
+    <div class="status-item">
+      <span class="status-dot"></span>
+      <span id="last-update">로딩 중...</span>
+    </div>
+    <button class="refresh-btn" id="refresh-btn" onclick="refreshAll()">↻ 갱신</button>
+  </div>
+</div>
+
+<!-- ============ TIME TRAVEL BAR ============ -->
+<div class="time-bar">
+  <span class="time-bar-label">시점 선택</span>
+  <button class="time-btn live active" data-snapshot="current">📍 현재 LIVE</button>
+  <button class="time-btn" data-snapshot="1987-10-19">1987.10 Black Monday</button>
+  <button class="time-btn" data-snapshot="1997-12-23">1997.12 한국 IMF</button>
+  <button class="time-btn" data-snapshot="2000-03-10">2000.03 NASDAQ 정점</button>
+  <button class="time-btn" data-snapshot="2008-09-15">2008.09 Lehman</button>
+  <button class="time-btn" data-snapshot="2011-08-08">2011.08 S&P 강등</button>
+  <button class="time-btn" data-snapshot="2020-03-23">2020.03 COVID 저점</button>
+  <button class="time-btn" data-snapshot="2024-08-05">2024.08 Yen Carry</button>
+</div>
+
+<!-- Historical mode indicator banner (shown only in historical mode) -->
+<div class="mode-banner" id="mode-banner">
+  <div><strong id="mode-banner-title"></strong> <span id="mode-banner-context"></span></div>
+  <div style="font-size: 10px;">예측자/섹터/Stress 카드는 당시 시점 기준으로 표시됨</div>
+</div>
+
+<!-- ============ MAIN GRID ============ -->
+<div class="main-grid">
+
+  <!-- ROW 1: MAJOR INDEXES (real-time) -->
+  <div class="card span-12">
+    <div class="card-title">
+      <span>주요 지수 · 통화 · 원자재 · Crypto</span>
+      <span class="badge live">LIVE</span>
+    </div>
+    <div class="ticker-grid" id="ticker-grid">
+      <!-- populated by JS -->
+    </div>
+  </div>
+
+  <!-- ROW 2: 경제 이벤트 캘린더 (이번 주 high impact 일정) -->
+  <div class="card span-12">
+    <div class="card-title">
+      <span>이번 주 핵심 경제 이벤트 (importance ★★★)</span>
+      <span class="badge live" id="calendar-badge">LIVE</span>
+    </div>
+    <div id="calendar-list" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 16px; font-size: 11px;">
+      <div style="color: var(--muted); font-style: italic; padding: 6px 0;">캘린더 데이터 로딩 중...</div>
+    </div>
+    <div style="margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--border); font-size: 10px; color: var(--muted);">
+      <strong>출처:</strong> Trading Economics (guest:guest, importance=3 필터) · KST 변환 · 발표 후 actual 값 자동 표시
+    </div>
+  </div>
+
+  <!-- ROW 3: 미국 매크로 + 한국 매크로 + Stress Dial -->
+  <div class="card span-4">
+    <div class="card-title">
+      <span>미국 매크로 핵심</span>
+      <span class="badge static">정적</span>
+    </div>
+    <table class="macro-table">
+      <thead><tr><th>지표</th><th style="text-align:right">값</th><th style="text-align:right">변화</th></tr></thead>
+      <tbody id="us-macro-tbody">
+        <tr><td class="label">Fed Funds Rate</td><td class="value">3.50-3.75%</td><td class="delta neutral">paused</td></tr>
+        <tr><td class="label">CPI (YoY)</td><td class="value">3.8%</td><td class="delta down">↑0.2pp</td></tr>
+        <tr><td class="label">Core CPI</td><td class="value">3.5%</td><td class="delta down">↑0.1pp</td></tr>
+        <tr><td class="label">Unemployment</td><td class="value">4.2%</td><td class="delta up">↓0.1pp</td></tr>
+        <tr><td class="label">GDP (Q1 ann.)</td><td class="value">2.5%</td><td class="delta neutral">stable</td></tr>
+        <tr><td class="label">10Y Treasury</td><td class="value" id="ust10y-val">4.42%</td><td class="delta" id="ust10y-delta">↓0.05</td></tr>
+        <tr><td class="label">2Y-10Y Spread</td><td class="value">+15bp</td><td class="delta up">정상화</td></tr>
+        <tr><td class="label">VIX</td><td class="value" id="vix-val">18.3</td><td class="delta" id="vix-delta">+0.4</td></tr>
+        <tr><td class="label">Fed B/S</td><td class="value">$6.8tn</td><td class="delta neutral">QT 종료</td></tr>
+        <tr><td class="label">국가부채</td><td class="value">$36.8tn</td><td class="delta down">125% GDP</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card span-4">
+    <div class="card-title">
+      <span>한국 매크로 핵심</span>
+      <span class="badge static">정적</span>
+    </div>
+    <table class="macro-table">
+      <thead><tr><th>지표</th><th style="text-align:right">값</th><th style="text-align:right">변화</th></tr></thead>
+      <tbody id="kr-macro-tbody">
+        <tr><td class="label">BOK 기준금리</td><td class="value">2.50%</td><td class="delta neutral">paused</td></tr>
+        <tr><td class="label">CPI (YoY)</td><td class="value">2.4%</td><td class="delta up">↓0.1pp</td></tr>
+        <tr><td class="label">실업률</td><td class="value">2.9%</td><td class="delta up">↓0.1pp</td></tr>
+        <tr><td class="label">GDP (전년동기)</td><td class="value">1.8%</td><td class="delta down">↓0.2pp</td></tr>
+        <tr><td class="label">가계부채/GDP</td><td class="value">92.3%</td><td class="delta down">세계 #2</td></tr>
+        <tr><td class="label">외환보유고</td><td class="value">$420bn</td><td class="delta up">충분</td></tr>
+        <tr><td class="label">무역수지 (월)</td><td class="value">+$5.4bn</td><td class="delta up">흑자</td></tr>
+        <tr><td class="label">반도체 수출 YoY</td><td class="value">+38%</td><td class="delta up">슈퍼사이클</td></tr>
+        <tr><td class="label">PF 부실률</td><td class="value">~6%</td><td class="delta down">위험</td></tr>
+        <tr><td class="label">서울 아파트값</td><td class="value">-1.2% YoY</td><td class="delta down">조정 중</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card span-4">
+    <div class="card-title">
+      <span>합성 Stress Index</span>
+      <span class="badge static">계산</span>
+    </div>
+    <div class="stress-dial">
+      <div class="stress-value" id="stress-val">68</div>
+      <div class="stress-label" id="stress-label" style="background: var(--red-bg); color: var(--red);">HIGH STRESS</div>
+      <div class="stress-bar">
+        <div class="stress-marker" id="stress-marker" style="left: 68%;"></div>
+      </div>
+      <div class="stress-meta" style="margin-top: 10px;">
+        0=Low Risk · 50=Moderate · 100=Crisis<br>
+        <strong>구성:</strong> VIX + Credit Spread + Yield Curve + Geopolitics + 예측자 합의
+      </div>
+    </div>
+    <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 10px;">
+      <div style="display: flex; justify-content: space-between; padding: 2px 0;">
+        <span>역사 비교:</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 2px 0;">
+        <span style="color: var(--muted)">1999 닷컴 정점</span>
+        <span style="font-weight: 600;">~60</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 2px 0;">
+        <span style="color: var(--muted)">2007.10 GFC 직전</span>
+        <span style="font-weight: 600;">~72</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 2px 0;">
+        <span style="color: var(--muted)">2020.02 COVID 직전</span>
+        <span style="font-weight: 600;">~55</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 2px 0; color: var(--red); font-weight: 600;">
+        <span>2026.05 현재</span>
+        <span>68</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ROW 3: Major Index Trend Chart + Predictor Signals -->
+  <div class="card span-8">
+    <div class="card-title">
+      <span>S&P 500 vs KOSPI · 최근 90일 (정규화)</span>
+      <span class="badge live">차트</span>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="trend-chart"></canvas>
+    </div>
+  </div>
+
+  <div class="card span-4">
+    <div class="card-title">
+      <span>10명 위대한 예측자 시그널</span>
+      <span class="badge static">분기 업데이트</span>
+    </div>
+    <div id="predictor-list"></div>
+    <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 10px; color: var(--muted);">
+      <strong>합의:</strong> Bearish 5 · Cautious 2 · Neutral 1 · Bullish 2<br>
+      <strong>비교:</strong> 1999=1 / 2007=3 / 2020=2 / <span style="color: var(--red); font-weight: 600;">2026=7</span>
+    </div>
+  </div>
+
+  <!-- ROW 4: 7 Stress Points + Sector Heatmap + Currency Pairs -->
+  <div class="card span-4">
+    <div class="card-title">
+      <span>7대 글로벌 Stress 지점</span>
+      <span class="badge static">활성</span>
+    </div>
+    <div class="stress-list" id="stress-list"></div>
+  </div>
+
+  <div class="card span-5">
+    <div class="card-title">
+      <span>섹터별 12개월 전망 매트릭스</span>
+      <span class="badge static">정성</span>
+    </div>
+    <table class="macro-table">
+      <thead><tr><th>섹터</th><th>주요 종목</th><th style="text-align:center">12M 전망</th><th style="text-align:right">신뢰도</th></tr></thead>
+      <tbody>
+        <tr><td class="label">AI/반도체</td><td class="meta">NVDA, AVGO, AMD</td><td style="text-align:center"><span class="predictor-signal signal-cautious">중립</span></td><td class="delta">중</td></tr>
+        <tr><td class="label">HBM (한국)</td><td class="meta">삼성전자, SK하이닉스</td><td style="text-align:center"><span class="predictor-signal signal-bullish">긍정</span></td><td class="delta">높음</td></tr>
+        <tr><td class="label">방산</td><td class="meta">LIG넥스원, 한화에어로</td><td style="text-align:center"><span class="predictor-signal signal-bullish">긍정</span></td><td class="delta">높음</td></tr>
+        <tr><td class="label">조선</td><td class="meta">HD현대중공업, 삼성중공업</td><td style="text-align:center"><span class="predictor-signal signal-bullish">긍정</span></td><td class="delta">높음</td></tr>
+        <tr><td class="label">에너지</td><td class="meta">XOM, CVX, SK이노</td><td style="text-align:center"><span class="predictor-signal signal-cautious">중립</span></td><td class="delta">중</td></tr>
+        <tr><td class="label">금융</td><td class="meta">JPM, BAC, 미국 빅뱅</td><td style="text-align:center"><span class="predictor-signal signal-cautious">중립</span></td><td class="delta">중</td></tr>
+        <tr><td class="label">Defensive</td><td class="meta">KO, PG, JNJ</td><td style="text-align:center"><span class="predictor-signal signal-bullish">긍정</span></td><td class="delta">높음</td></tr>
+        <tr><td class="label">부동산/REIT</td><td class="meta">한국 PF 노출 은행</td><td style="text-align:center"><span class="predictor-signal signal-bearish">부정</span></td><td class="delta">높음</td></tr>
+        <tr><td class="label">Mag 7 (장기)</td><td class="meta">AAPL,MSFT,GOOGL,META</td><td style="text-align:center"><span class="predictor-signal signal-bearish">부정</span></td><td class="delta">중</td></tr>
+        <tr><td class="label">Crypto (BTC/ETH)</td><td class="meta">BTC, ETH, COIN</td><td style="text-align:center"><span class="predictor-signal signal-cautious">중립</span></td><td class="delta">중</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card span-3">
+    <div class="card-title">
+      <span>주요 통화쌍</span>
+      <span class="badge live">LIVE</span>
+    </div>
+    <div id="currency-list" style="display: flex; flex-direction: column; gap: 6px; font-size: 11px;"></div>
+    <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 10px; color: var(--muted);">
+      <strong>관전 포인트:</strong><br>
+      USD/KRW 1,460 돌파 시 BOK 개입 가능<br>
+      USD/JPY 158 = BOJ 인상 압력
+    </div>
+  </div>
+
+  <!-- ROW 5: Crypto + Bond Yields + Volatility -->
+  <div class="card span-3">
+    <div class="card-title">
+      <span>Crypto</span>
+      <span class="badge live">LIVE</span>
+    </div>
+    <div id="crypto-list" style="display: flex; flex-direction: column; gap: 6px; font-size: 11px;"></div>
+  </div>
+
+  <div class="card span-5">
+    <div class="card-title">
+      <span>글로벌 채권 수익률 (10Y)</span>
+      <span class="badge static">정적</span>
+    </div>
+    <table class="macro-table">
+      <thead><tr><th>국가</th><th style="text-align:right">10Y</th><th style="text-align:right">2Y</th><th style="text-align:right">Spread</th><th style="text-align:right">의미</th></tr></thead>
+      <tbody>
+        <tr><td class="label">🇺🇸 미국</td><td class="value">4.42%</td><td class="value">4.27%</td><td class="value">+15bp</td><td class="meta">정상화</td></tr>
+        <tr><td class="label">🇰🇷 한국</td><td class="value">3.18%</td><td class="value">2.83%</td><td class="value">+35bp</td><td class="meta">완만</td></tr>
+        <tr><td class="label">🇯🇵 일본</td><td class="value">1.78%</td><td class="value">1.05%</td><td class="value">+73bp</td><td class="meta">정상화</td></tr>
+        <tr><td class="label">🇩🇪 독일</td><td class="value">2.65%</td><td class="value">2.18%</td><td class="value">+47bp</td><td class="meta">정상</td></tr>
+        <tr><td class="label">🇬🇧 영국</td><td class="value">4.58%</td><td class="value">4.20%</td><td class="value">+38bp</td><td class="meta">정상</td></tr>
+        <tr><td class="label">🇨🇳 중국</td><td class="value">1.92%</td><td class="value">1.45%</td><td class="value">+47bp</td><td class="meta">디플레</td></tr>
+      </tbody>
+    </table>
+    <div class="note">2Y-10Y 역전 해소 = 침체 risk 일시 완화 (그러나 거짓 신호 가능)</div>
+  </div>
+
+  <div class="card span-4">
+    <div class="card-title">
+      <span>변동성 & 신용 지표</span>
+      <span class="badge static">정적</span>
+    </div>
+    <table class="macro-table">
+      <thead><tr><th>지표</th><th style="text-align:right">현재</th><th style="text-align:right">위험 임계</th><th>해석</th></tr></thead>
+      <tbody>
+        <tr><td class="label">VIX</td><td class="value" id="vix-val2">18.3</td><td class="meta">>25</td><td class="meta">정상</td></tr>
+        <tr><td class="label">MOVE (채권 VIX)</td><td class="value">96</td><td class="meta">>120</td><td class="meta">정상</td></tr>
+        <tr><td class="label">IG Credit Spread</td><td class="value">85bp</td><td class="meta">>150</td><td class="meta">정상</td></tr>
+        <tr><td class="label">HY Credit Spread</td><td class="value">312bp</td><td class="meta">>500</td><td class="meta">정상</td></tr>
+        <tr><td class="label">USD Index (DXY)</td><td class="value" id="dxy-val">102.4</td><td class="meta">>108</td><td class="meta">중립</td></tr>
+        <tr><td class="label">Buffett Indicator</td><td class="value">198%</td><td class="meta">>200</td><td class="delta down">⚠️ 역대 최고</td></tr>
+        <tr><td class="label">S&P CAPE (Shiller)</td><td class="value">38.1</td><td class="meta">>30</td><td class="delta down">⚠️ 거품</td></tr>
+        <tr><td class="label">Margin Debt</td><td class="value">$920bn</td><td class="meta">peak watch</td><td class="delta down">⚠️ 역대 최고</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+</div>
+
+<!-- ============ FOOTER ============ -->
+<div class="footer">
+  <div class="sources">
+    <span><strong>실시간 출처:</strong></span>
+    <span>CoinGecko (crypto)</span>
+    <span>·</span>
+    <span>Frankfurter (환율)</span>
+    <span>·</span>
+    <span>Yahoo Finance via corsproxy.io (지수)</span>
+  </div>
+  <div>
+    <span>본 종합문서 v1.3 + 워크북 v2 (12 시트) 기반</span>
+    <span style="margin-left: 12px;">·</span>
+    <span style="margin-left: 4px;">정적 매크로 데이터는 분기별 수동 업데이트 필요</span>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+// ============================================
+// 실시간 데이터 fetch
+// ============================================
+
+// 주식/지수: Yahoo Finance v8 chart endpoint
+// 여러 public CORS proxy를 fallback chain으로 시도 (어느 하나라도 작동하면 OK)
+const CORS_PROXIES = [
+  'https://corsproxy.io/?url=',
+  'https://api.allorigins.win/raw?url=',
+  'https://api.codetabs.com/v1/proxy?quest=',
+];
+const YAHOO_BASE = 'https://query1.finance.yahoo.com/v8/finance/chart/';
+
+// Fallback static prices (last-known 2026.05) — used if all proxies fail
+const FALLBACK_PRICES = {
+  '^GSPC': { price: 6520, prevClose: 6498 },
+  '^IXIC': { price: 21850, prevClose: 21780 },
+  '^DJI': { price: 44820, prevClose: 44750 },
+  '^KS11': { price: 4012, prevClose: 4005 },
+  '^N225': { price: 41250, prevClose: 41180 },
+  '^HSI': { price: 24350, prevClose: 24280 },
+  '^VIX': { price: 18.3, prevClose: 17.9 },
+  '^TNX': { price: 4.42, prevClose: 4.47 },
+  'GC=F': { price: 3410, prevClose: 3395 },
+  'CL=F': { price: 98.5, prevClose: 97.2 },
+  'BZ=F': { price: 105.2, prevClose: 103.8 },
+  'NVDA': { price: 178, prevClose: 175 },
+};
+
+// ============ SPARKLINE GENERATOR (SVG inline) ============
+function renderSparkline(values, opts) {
+  opts = opts || {};
+  if (!values || values.length < 2) return '';
+  const width = opts.width || 46;
+  const height = opts.height || 16;
+  const pad = 1;
+  const w = width - pad * 2;
+  const h = height - pad * 2;
+  const min = Math.min.apply(null, values);
+  const max = Math.max.apply(null, values);
+  const range = (max - min) || 1;
+  const points = values.map((v, i) => {
+    const x = pad + (i / (values.length - 1)) * w;
+    const y = pad + h - ((v - min) / range) * h;
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  }).join(' ');
+  const isUp = values[values.length - 1] >= values[0];
+  const color = isUp ? '#15803D' : '#DC2626';
+  return '<svg class="sparkline" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '">' +
+    '<polyline points="' + points + '" fill="none" stroke="' + color + '" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>' +
+    '</svg>';
+}
+
+// Slice last N trading days from a Yahoo series
+function lastN(series, n) {
+  if (!series || !series.length) return [];
+  return series.slice(Math.max(0, series.length - n));
+}
+
+// ============ CRYPTO HISTORY (7-day) ============
+async function fetchCryptoHistory(coinId) {
+  try {
+    const url = `https://api.coingecko.com/api/v3/coins/${coinId}/market_chart?vs_currency=usd&days=7`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const data = await res.json();
+    // prices is array of [timestamp, price]
+    // downsample to ~14 points for sparkline
+    const prices = (data.prices || []).map(p => p[1]);
+    if (prices.length === 0) return null;
+    const step = Math.max(1, Math.floor(prices.length / 20));
+    const sampled = [];
+    for (let i = 0; i < prices.length; i += step) sampled.push(prices[i]);
+    if (sampled[sampled.length - 1] !== prices[prices.length - 1]) sampled.push(prices[prices.length - 1]);
+    return sampled;
+  } catch (e) {
+    return null;
+  }
+}
+
+// ============ CURRENCY HISTORY (7-day) ============
+async function fetchCurrencyHistory() {
+  try {
+    const today = new Date();
+    const weekAgo = new Date(today);
+    weekAgo.setDate(weekAgo.getDate() - 9); // a bit more to cover weekends
+    const fmtDate = d => d.toISOString().slice(0, 10);
+    const symbols = CURRENCIES.map(c => c.code).join(',');
+    const url = `https://api.frankfurter.dev/v1/${fmtDate(weekAgo)}..${fmtDate(today)}?base=USD&symbols=${symbols}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const data = await res.json();
+    // data.rates is { 'YYYY-MM-DD': { KRW: 1450, JPY: 156, ... } }
+    const dates = Object.keys(data.rates || {}).sort();
+    const seriesByCode = {};
+    CURRENCIES.forEach(c => seriesByCode[c.code] = []);
+    dates.forEach(d => {
+      CURRENCIES.forEach(c => {
+        const v = data.rates[d][c.code];
+        if (v !== undefined) seriesByCode[c.code].push(v);
+      });
+    });
+    return seriesByCode;
+  } catch (e) {
+    return null;
+  }
+}
+
+// ============ TRADING ECONOMICS CALENDAR ============
+async function fetchCalendar() {
+  // Try multiple proxies (TE doesn't expose CORS headers)
+  const today = new Date();
+  const weekLater = new Date(today);
+  weekLater.setDate(weekLater.getDate() + 7);
+  const fmtDate = d => d.toISOString().slice(0, 10);
+  // importance=3 = high impact only (FOMC, NFP, CPI, central bank decisions)
+  const teUrl = `https://api.tradingeconomics.com/calendar/country/All/${fmtDate(today)}/${fmtDate(weekLater)}?c=guest:guest&importance=3&format=json`;
+  for (const proxy of CORS_PROXIES) {
+    try {
+      const url = proxy + encodeURIComponent(teUrl);
+      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        return data;
+      }
+    } catch (e) {
+      continue;
+    }
+  }
+  return null;
+}
+
+function renderCalendar(events) {
+  const el = document.getElementById('calendar-list');
+  const badge = document.getElementById('calendar-badge');
+  if (!events || events.length === 0) {
+    el.innerHTML = `
+      <div style="grid-column: span 2; padding: 8px; background: var(--gray-bg); border-radius: 4px; color: var(--muted); font-size: 11px;">
+        Trading Economics 캘린더에 접근할 수 없습니다 (guest:guest rate limit 또는 CORS 차단).
+        <br><a href="https://tradingeconomics.com/calendar" target="_blank" style="color: var(--navy); text-decoration: underline;">tradingeconomics.com/calendar</a> 직접 방문 권장.
+      </div>
+    `;
+    badge.textContent = '캐시';
+    badge.className = 'badge static';
+    return;
+  }
+  badge.textContent = 'LIVE';
+  badge.className = 'badge live';
+
+  // Sort by date, filter to top 12 most relevant
+  const sorted = events.slice().sort((a, b) => new Date(a.Date) - new Date(b.Date));
+
+  // Country -> emoji flag map (subset)
+  const flags = {
+    'United States': '🇺🇸', 'Korea': '🇰🇷', 'South Korea': '🇰🇷',
+    'Japan': '🇯🇵', 'China': '🇨🇳', 'Euro Area': '🇪🇺', 'Germany': '🇩🇪',
+    'United Kingdom': '🇬🇧', 'France': '🇫🇷', 'Italy': '🇮🇹', 'Canada': '🇨🇦',
+    'Australia': '🇦🇺', 'Switzerland': '🇨🇭', 'India': '🇮🇳', 'Brazil': '🇧🇷',
+    'Mexico': '🇲🇽', 'Russia': '🇷🇺',
+  };
+
+  const top = sorted.slice(0, 14);
+  el.innerHTML = top.map(ev => {
+    const date = new Date(ev.Date);
+    // Convert to KST (UTC+9)
+    const kst = new Date(date.getTime() + 9 * 3600 * 1000);
+    const monthDay = `${kst.getUTCMonth() + 1}/${kst.getUTCDate()}`;
+    const dayOfWeek = ['일','월','화','수','목','금','토'][kst.getUTCDay()];
+    const time = `${String(kst.getUTCHours()).padStart(2, '0')}:${String(kst.getUTCMinutes()).padStart(2, '0')}`;
+    const flag = flags[ev.Country] || '🌐';
+    const event = ev.Event || ev.Category || '';
+    const forecast = ev.Forecast || ev.TEForecast || '-';
+    const previous = ev.Previous || '-';
+    const actual = ev.Actual || '';
+    const isPast = date < new Date();
+    const hasActual = actual && actual !== '';
+    return `
+      <div style="display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: ${hasActual ? 'var(--gray-bg)' : 'var(--card)'}; border: 1px solid var(--border); border-radius: 4px; ${hasActual ? 'opacity: 0.75;' : ''}">
+        <div style="min-width: 62px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums;">
+          <div style="font-weight: 600; color: var(--text);">${monthDay} (${dayOfWeek})</div>
+          <div>${time} KST</div>
+        </div>
+        <div style="font-size: 13px;">${flag}</div>
+        <div style="flex: 1; min-width: 0;">
+          <div style="font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${event}">${event}</div>
+          <div style="font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums;">
+            예상 <strong>${forecast}</strong> · 이전 ${previous}${hasActual ? ` · <span style="color: var(--accent); font-weight: 600;">발표 ${actual}</span>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// 추적 자산 (Yahoo 심볼)
+const TICKERS = [
+  { symbol: '^GSPC', name: 'S&P 500', short: 'S&P', kind: 'index' },
+  { symbol: '^IXIC', name: 'NASDAQ', short: 'NDX', kind: 'index' },
+  { symbol: '^DJI', name: 'Dow Jones', short: 'DJI', kind: 'index' },
+  { symbol: '^KS11', name: 'KOSPI', short: 'KOSPI', kind: 'index' },
+  { symbol: '^N225', name: 'Nikkei', short: 'NKY', kind: 'index' },
+  { symbol: '^HSI', name: 'Hang Seng', short: 'HSI', kind: 'index' },
+  { symbol: '^VIX', name: 'VIX', short: 'VIX', kind: 'index' },
+  { symbol: '^TNX', name: '10Y UST', short: 'UST10Y', kind: 'rate' },
+  { symbol: 'GC=F', name: 'Gold', short: 'GOLD', kind: 'commodity' },
+  { symbol: 'CL=F', name: 'WTI', short: 'WTI', kind: 'commodity' },
+  { symbol: 'BZ=F', name: 'Brent', short: 'BRENT', kind: 'commodity' },
+  { symbol: 'NVDA', name: 'NVIDIA', short: 'NVDA', kind: 'stock' },
+];
+
+const CURRENCIES = [
+  { code: 'KRW', label: 'USD/KRW', flag: '🇰🇷' },
+  { code: 'JPY', label: 'USD/JPY', flag: '🇯🇵' },
+  { code: 'EUR', label: 'EUR/USD', flag: '🇪🇺', inverted: true },
+  { code: 'CNY', label: 'USD/CNY', flag: '🇨🇳' },
+];
+
+const CRYPTOS = [
+  { id: 'bitcoin', name: 'BTC', display: 'Bitcoin' },
+  { id: 'ethereum', name: 'ETH', display: 'Ethereum' },
+  { id: 'solana', name: 'SOL', display: 'Solana' },
+];
+
+const PREDICTORS = [
+  { name: 'Buffett', signal: 'bearish', note: '$300bn 현금' },
+  { name: 'Burry', signal: 'bearish', note: 'NVDA/PLTR put' },
+  { name: 'Grantham', signal: 'bearish', note: 'AI 거품 70%' },
+  { name: 'Dalio', signal: 'bearish', note: '美 부채위기' },
+  { name: 'Chanos', signal: 'bearish', note: 'AI·중국' },
+  { name: 'Tudor Jones', signal: 'cautious', note: 'Defense' },
+  { name: 'Soros', signal: 'cautious', note: 'Trump 정책' },
+  { name: 'Paulson', signal: 'neutral', note: 'Gold + 低활동' },
+  { name: 'C. Wood', signal: 'bullish', note: 'Disruptive +50%' },
+  { name: 'Vitalik', signal: 'bullish', note: 'Crypto-AI' },
+];
+
+const STRESS_POINTS = [
+  { code: 'C1', level: 'high', desc: 'AI 거품 — Mag 7 P/E 29x, $21.5tn (S&P 16%)', sig: '🔴' },
+  { code: 'F4', level: 'high', desc: '한국 가계부채 92.3% GDP (세계 #2) + PF', sig: '🔴' },
+  { code: 'A2', level: 'medium', desc: 'Iran 전쟁 — Hormuz 95% 차단, Brent ~$105', sig: '⚠️' },
+  { code: 'B4', level: 'medium', desc: 'BOJ 0.75% (30년 최고), Yen Carry $300bn 재구축', sig: '⚠️' },
+  { code: 'B2', level: 'medium', desc: 'Kevin Warsh 차기 Fed 의장 (Hawkish)', sig: '⚠️' },
+  { code: 'D1', level: 'medium', desc: 'Trump 관세 + SCOTUS IEEPA 위헌 (2026.02.20)', sig: '⚠️' },
+  { code: 'B1', level: 'medium', desc: 'Fed Funds 3.50-3.75% paused, CPI 3.8%', sig: '⚠️' },
+];
+
+// ============ FETCH FUNCTIONS ============
+
+async function fetchYahoo(symbol) {
+  // Try each proxy in order until one works
+  for (const proxy of CORS_PROXIES) {
+    try {
+      const url = proxy + encodeURIComponent(`${YAHOO_BASE}${symbol}?range=3mo&interval=1d`);
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const result = data?.chart?.result?.[0];
+      if (!result) continue;
+      const meta = result.meta;
+      const closes = result.indicators?.quote?.[0]?.close || [];
+      const timestamps = result.timestamp || [];
+      const validCloses = [];
+      const validTimes = [];
+      for (let i = 0; i < closes.length; i++) {
+        if (closes[i] !== null && closes[i] !== undefined) {
+          validCloses.push(closes[i]);
+          validTimes.push(timestamps[i] * 1000);
+        }
+      }
+      return {
+        symbol,
+        price: meta.regularMarketPrice,
+        prevClose: meta.chartPreviousClose || meta.previousClose,
+        currency: meta.currency,
+        series: validCloses,
+        times: validTimes,
+        source: 'live',
+      };
+    } catch (e) {
+      // try next proxy
+      continue;
+    }
+  }
+  // All proxies failed — use fallback static value
+  const fb = FALLBACK_PRICES[symbol];
+  if (fb) {
+    console.warn(`Using fallback for ${symbol}`);
+    return {
+      symbol,
+      price: fb.price,
+      prevClose: fb.prevClose,
+      series: [],
+      times: [],
+      source: 'fallback',
+    };
+  }
+  return null;
+}
+
+async function fetchCrypto() {
+  try {
+    const ids = CRYPTOS.map(c => c.id).join(',');
+    const url = `https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (e) {
+    console.warn('Crypto fetch failed:', e.message);
+    return null;
+  }
+}
+
+async function fetchCurrencies() {
+  try {
+    const symbols = CURRENCIES.map(c => c.code).join(',');
+    const url = `https://api.frankfurter.dev/v1/latest?base=USD&symbols=${symbols}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (e) {
+    console.warn('Currency fetch failed:', e.message);
+    return null;
+  }
+}
+
+// ============ RENDER FUNCTIONS ============
+
+function fmtNumber(n, decimals = 2) {
+  if (n === null || n === undefined || isNaN(n)) return '-';
+  if (n >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: decimals });
+  return n.toFixed(decimals);
+}
+
+function fmtPct(n, decimals = 2) {
+  if (n === null || n === undefined || isNaN(n)) return '-';
+  const sign = n >= 0 ? '+' : '';
+  return `${sign}${n.toFixed(decimals)}%`;
+}
+
+function renderTickerCard(t, data) {
+  const change = data ? ((data.price - data.prevClose) / data.prevClose) * 100 : null;
+  const isUp = change > 0;
+  const isDown = change < 0;
+  const cls = isUp ? 'up' : isDown ? 'down' : 'neutral';
+  const arrow = isUp ? '↑' : isDown ? '↓' : '—';
+  const decimals = t.kind === 'rate' ? 3 : (data && data.price > 1000 ? 0 : 2);
+  const fallbackBadge = data && data.source === 'fallback'
+    ? `<span style="position: absolute; top: 4px; right: 5px; font-size: 8px; color: var(--muted); background: var(--gray-bg); padding: 1px 4px; border-radius: 2px;">캐시</span>`
+    : '';
+  // Sparkline from last 5 trading days of Yahoo series
+  const sparkData = data && data.series && data.series.length >= 2 ? lastN(data.series, 5) : null;
+  const spark = (sparkData && !fallbackBadge) ? renderSparkline(sparkData, { width: 44, height: 14 }) : '';
+  return `
+    <div class="ticker">
+      ${fallbackBadge}
+      ${spark}
+      <div class="symbol">${t.short}</div>
+      <div class="name">${t.name}</div>
+      <div class="price">${data ? fmtNumber(data.price, decimals) : '<span class="loading"></span>'}</div>
+      <div class="change ${cls}">${data ? `${arrow} ${fmtPct(change)}` : '<span class="loading"></span>'}</div>
+    </div>
+  `;
+}
+
+function renderPlaceholderTicker(t) {
+  return `
+    <div class="ticker">
+      <div class="symbol">${t.short}</div>
+      <div class="name">${t.name}</div>
+      <div class="price"><span class="loading"></span></div>
+      <div class="change"><span class="loading"></span></div>
+    </div>
+  `;
+}
+
+function renderPredictors() {
+  const el = document.getElementById('predictor-list');
+  el.innerHTML = PREDICTORS.map(p => `
+    <div class="predictor-row">
+      <div class="predictor-name">${p.name} <span style="color: var(--muted); font-size: 10px;">· ${p.note}</span></div>
+      <div class="predictor-signal signal-${p.signal}">${p.signal === 'bearish' ? 'Bear' : p.signal === 'cautious' ? 'Caut' : p.signal === 'neutral' ? 'Neut' : 'Bull'}</div>
+    </div>
+  `).join('');
+}
+
+function renderStressPoints() {
+  const el = document.getElementById('stress-list');
+  el.innerHTML = STRESS_POINTS.map(p => `
+    <div class="stress-point ${p.level}">
+      <span class="code">${p.code}</span>
+      <span class="desc">${p.desc}</span>
+      <span class="sig">${p.sig}</span>
+    </div>
+  `).join('');
+}
+
+function renderCurrencies(rates, history) {
+  const el = document.getElementById('currency-list');
+  if (!rates) {
+    el.innerHTML = CURRENCIES.map(c => `
+      <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+        <span>${c.flag} ${c.label}</span>
+        <span class="loading"></span>
+      </div>
+    `).join('');
+    return;
+  }
+  el.innerHTML = CURRENCIES.map(c => {
+    let val = rates.rates[c.code];
+    if (c.inverted) val = 1 / val;
+    const decimals = c.code === 'KRW' || c.code === 'JPY' ? 1 : 4;
+    let series = history && history[c.code] ? history[c.code].slice() : null;
+    if (series && c.inverted) series = series.map(v => 1 / v);
+    const spark = (series && series.length >= 2) ? renderSparkline(series, { width: 40, height: 14 }) : '';
+    return `
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--border);">
+        <span style="font-weight: 500;">${c.flag} ${c.label}</span>
+        <span style="display: flex; align-items: center; gap: 6px;">
+          ${spark}
+          <span style="font-weight: 600; font-variant-numeric: tabular-nums; min-width: 50px; text-align: right;">${val.toFixed(decimals)}</span>
+        </span>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderCryptos(data, histories) {
+  const el = document.getElementById('crypto-list');
+  if (!data) {
+    el.innerHTML = CRYPTOS.map(c => `
+      <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+        <span>${c.name}</span>
+        <span class="loading"></span>
+      </div>
+    `).join('');
+    return;
+  }
+  el.innerHTML = CRYPTOS.map(c => {
+    const coin = data[c.id];
+    if (!coin) return '';
+    const change = coin.usd_24h_change || 0;
+    const isUp = change > 0;
+    const arrow = isUp ? '↑' : '↓';
+    const cls = isUp ? 'up' : 'down';
+    const series = histories && histories[c.id] ? histories[c.id] : null;
+    const spark = (series && series.length >= 2) ? renderSparkline(series, { width: 50, height: 16 }) : '';
+    return `
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--border);">
+        <div>
+          <div style="font-weight: 600;">${c.name}</div>
+          <div style="font-size: 10px; color: var(--muted);">${c.display}</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          ${spark}
+          <div style="text-align: right;">
+            <div style="font-weight: 600; font-variant-numeric: tabular-nums;">$${coin.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+            <div class="change ${cls}" style="font-size: 10px;">${arrow} ${fmtPct(change, 1)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+let trendChart = null;
+
+function renderTrendChart(spxData, kospiData) {
+  const ctx = document.getElementById('trend-chart').getContext('2d');
+
+  if (trendChart) trendChart.destroy();
+
+  if (!spxData || !kospiData || !spxData.series.length || !kospiData.series.length) {
+    return;
+  }
+
+  // Normalize both series to 100 at start
+  const spxNorm = spxData.series.map(p => (p / spxData.series[0]) * 100);
+  const kospiNorm = kospiData.series.map(p => (p / kospiData.series[0]) * 100);
+
+  // Use SPX timestamps as labels (truncate to common length)
+  const labels = spxData.times.map(t => {
+    const d = new Date(t);
+    return `${d.getMonth()+1}/${d.getDate()}`;
+  });
+
+  trendChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'S&P 500',
+          data: spxNorm,
+          borderColor: '#1E2761',
+          backgroundColor: 'rgba(30, 39, 97, 0.05)',
+          borderWidth: 1.6,
+          tension: 0.2,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          fill: true,
+        },
+        {
+          label: 'KOSPI',
+          data: kospiNorm,
+          borderColor: '#F59E0B',
+          backgroundColor: 'rgba(245, 158, 11, 0.05)',
+          borderWidth: 1.6,
+          tension: 0.2,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          fill: false,
+          borderDash: [4, 3],
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          position: 'top',
+          align: 'end',
+          labels: { boxWidth: 10, boxHeight: 2, font: { size: 11 }, color: '#1A1F36' },
+        },
+        tooltip: {
+          backgroundColor: 'rgba(26, 31, 54, 0.95)',
+          padding: 8,
+          titleFont: { size: 11 },
+          bodyFont: { size: 11 },
+          callbacks: {
+            label: function(ctx) {
+              return `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)} (base=100)`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { font: { size: 10 }, color: '#6B7280', maxRotation: 0, autoSkip: true, maxTicksLimit: 8 },
+          grid: { display: false },
+        },
+        y: {
+          ticks: { font: { size: 10 }, color: '#6B7280' },
+          grid: { color: '#F1F5F9', drawBorder: false },
+          title: { display: true, text: 'Index (3개월 전 = 100)', font: { size: 10 }, color: '#6B7280' },
+        },
+      },
+    },
+  });
+}
+
+// ============ STRESS INDEX CALC ============
+function calcStressIndex(vixVal, predictorCount) {
+  // Composite: weighted average of factors normalized to 0-100
+  // Current state weights:
+  // VIX: 18.3 (normal range 12-30, panic >35)
+  // Credit spreads: assumed normal (factor = 30)
+  // Yield curve: just un-inverted (factor = 40)
+  // Geopolitics: Iran active (factor = 75)
+  // Predictor consensus: 7 bearish/cautious out of 10 (factor = 70)
+  const vixScore = Math.min(100, Math.max(0, ((vixVal - 12) / (35 - 12)) * 100));
+  const creditScore = 30; // normal
+  const yieldScore = 40; // just un-inverted
+  const geoScore = 75; // Iran war
+  const predictorScore = (predictorCount / 10) * 100;
+  const composite = (
+    vixScore * 0.15 +
+    creditScore * 0.15 +
+    yieldScore * 0.15 +
+    geoScore * 0.25 +
+    predictorScore * 0.30
+  );
+  return Math.round(composite);
+}
+
+function updateStress(vixVal, directStress) {
+  const stress = (directStress !== undefined && directStress !== null) ? directStress : calcStressIndex(vixVal || 18.3, 7);
+  document.getElementById('stress-val').textContent = stress;
+  document.getElementById('stress-marker').style.left = stress + '%';
+  const label = document.getElementById('stress-label');
+  if (stress < 30) {
+    label.textContent = 'LOW STRESS';
+    label.style.background = 'var(--green-bg)';
+    label.style.color = 'var(--green)';
+  } else if (stress < 60) {
+    label.textContent = 'MODERATE';
+    label.style.background = 'var(--yellow-bg)';
+    label.style.color = 'var(--yellow)';
+  } else {
+    label.textContent = 'HIGH STRESS';
+    label.style.background = 'var(--red-bg)';
+    label.style.color = 'var(--red)';
+  }
+}
+
+// ============ MAIN REFRESH ============
+let isRefreshing = false;
+
+async function refreshAll() {
+  if (isRefreshing) return;
+  // Don't refresh in historical mode
+  if (typeof currentMode !== 'undefined' && currentMode !== 'current') return;
+  isRefreshing = true;
+  const btn = document.getElementById('refresh-btn');
+  btn.disabled = true;
+  btn.textContent = '↻ 갱신 중...';
+
+  // Render placeholders first
+  const tickerGrid = document.getElementById('ticker-grid');
+  tickerGrid.innerHTML = TICKERS.map(renderPlaceholderTicker).join('');
+
+  // Fetch all in parallel
+  const cryptoHistoryPromises = CRYPTOS.map(c => fetchCryptoHistory(c.id));
+  const [tickerResults, cryptoData, currencyData, currencyHistory, calendarData, ...cryptoHistoryArr] = await Promise.all([
+    Promise.all(TICKERS.map(t => fetchYahoo(t.symbol))),
+    fetchCrypto(),
+    fetchCurrencies(),
+    fetchCurrencyHistory(),
+    fetchCalendar(),
+    ...cryptoHistoryPromises,
+  ]);
+
+  // Build histories map for cryptos
+  const cryptoHistories = {};
+  CRYPTOS.forEach((c, i) => {
+    cryptoHistories[c.id] = cryptoHistoryArr[i];
+  });
+
+  // Render tickers
+  tickerGrid.innerHTML = TICKERS.map((t, i) => renderTickerCard(t, tickerResults[i])).join('');
+
+  // Render crypto & currency (with history sparklines)
+  renderCryptos(cryptoData, cryptoHistories);
+  renderCurrencies(currencyData, currencyHistory);
+
+  // Render calendar (Trading Economics)
+  renderCalendar(calendarData);
+
+  // Render trend chart (S&P 500 + KOSPI)
+  const spxData = tickerResults[0]; // ^GSPC
+  const kospiData = tickerResults[3]; // ^KS11
+  renderTrendChart(spxData, kospiData);
+
+  // Update VIX-related cells
+  const vixData = tickerResults[6]; // ^VIX
+  if (vixData) {
+    document.getElementById('vix-val').textContent = vixData.price.toFixed(1);
+    document.getElementById('vix-val2').textContent = vixData.price.toFixed(1);
+    updateStress(vixData.price);
+  } else {
+    updateStress(18.3);
+  }
+
+  // Update UST10Y from ^TNX (it's already in percentage units)
+  const tnxData = tickerResults[7];
+  if (tnxData) {
+    document.getElementById('ust10y-val').textContent = tnxData.price.toFixed(2) + '%';
+    const delta = ((tnxData.price - tnxData.prevClose) * 100).toFixed(0); // in bp
+    const ust10yDelta = document.getElementById('ust10y-delta');
+    ust10yDelta.textContent = (delta > 0 ? '+' : '') + delta + 'bp';
+    ust10yDelta.className = 'delta ' + (delta > 0 ? 'down' : 'up'); // yields up = bond price down
+  }
+
+  // Update timestamp
+  const now = new Date();
+  document.getElementById('last-update').textContent =
+    `마지막 갱신: ${now.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+
+  btn.disabled = false;
+  btn.textContent = '↻ 갱신';
+  isRefreshing = false;
+}
+
+// ============ INIT ============
+renderPredictors();
+renderStressPoints();
+
+// === Define current macro tables data (for restoration when returning to live mode) ===
+const CURRENT_US_MACRO = [
+  { label: 'Fed Funds Rate', value: '3.50-3.75%', delta: 'paused', deltaCls: 'neutral' },
+  { label: 'CPI (YoY)', value: '3.8%', delta: '↑0.2pp', deltaCls: 'down' },
+  { label: 'Core CPI', value: '3.5%', delta: '↑0.1pp', deltaCls: 'down' },
+  { label: 'Unemployment', value: '4.2%', delta: '↓0.1pp', deltaCls: 'up' },
+  { label: 'GDP (Q1 ann.)', value: '2.5%', delta: 'stable', deltaCls: 'neutral' },
+  { label: '10Y Treasury', value: '4.42%', delta: '↓0.05', deltaCls: 'up' },
+  { label: '2Y-10Y Spread', value: '+15bp', delta: '정상화', deltaCls: 'up' },
+  { label: 'VIX', value: '18.3', delta: '+0.4', deltaCls: 'down' },
+  { label: 'Fed B/S', value: '$6.8tn', delta: 'QT 종료', deltaCls: 'neutral' },
+  { label: '국가부채', value: '$36.8tn', delta: '125% GDP', deltaCls: 'down' },
+];
+
+const CURRENT_KR_MACRO = [
+  { label: 'BOK 기준금리', value: '2.50%', delta: 'paused', deltaCls: 'neutral' },
+  { label: 'CPI (YoY)', value: '2.4%', delta: '↓0.1pp', deltaCls: 'up' },
+  { label: '실업률', value: '2.9%', delta: '↓0.1pp', deltaCls: 'up' },
+  { label: 'GDP (전년동기)', value: '1.8%', delta: '↓0.2pp', deltaCls: 'down' },
+  { label: '가계부채/GDP', value: '92.3%', delta: '세계 #2', deltaCls: 'down' },
+  { label: '외환보유고', value: '$420bn', delta: '충분', deltaCls: 'up' },
+  { label: '무역수지 (월)', value: '+$5.4bn', delta: '흑자', deltaCls: 'up' },
+  { label: '반도체 수출 YoY', value: '+38%', delta: '슈퍼사이클', deltaCls: 'up' },
+  { label: 'PF 부실률', value: '~6%', delta: '위험', deltaCls: 'down' },
+  { label: '서울 아파트값', value: '-1.2% YoY', delta: '조정 중', deltaCls: 'down' },
+];
+
+// === HISTORICAL SNAPSHOTS ===
+const SNAPSHOTS = {
+  '1987-10-19': {
+    label: '1987.10.19 (월) Black Monday',
+    context: 'DJI 단일 일 -22.6% (역대 최대 %). Portfolio insurance + program trading cascade',
+    tickers: {
+      '^GSPC': { p: 224.84, prev: 282.70 },
+      '^IXIC': { p: 360.21, prev: 406.33 },
+      '^DJI':  { p: 1738.74, prev: 2246.74 },
+      '^KS11': { p: 280, prev: 282, note: '추정' },
+      '^N225': { p: 21910, prev: 24842, note: '10/20 종가' },
+      '^HSI':  { p: 2241, prev: 3362, note: '-33.3%, 4일 정지' },
+      '^VIX':  null,
+      '^TNX':  { p: 10.20, prev: 10.21 },
+      'GC=F':  { p: 481, prev: 478 },
+      'CL=F':  { p: 19.50, prev: 19.60 },
+      'BZ=F':  null,
+      'NVDA':  null,
+    },
+    usMacro: [
+      { label: 'Fed Funds Rate', value: '7.31%', delta: '→ 6.81% 익일', deltaCls: 'up' },
+      { label: 'CPI (YoY)', value: '4.5%', delta: '안정', deltaCls: 'neutral' },
+      { label: 'Unemployment', value: '6.0%', delta: '하락 중', deltaCls: 'up' },
+      { label: 'GDP (Q3 ann.)', value: '+3.1%', delta: '안정', deltaCls: 'neutral' },
+      { label: '10Y Treasury', value: '10.20%', delta: '↑', deltaCls: 'down' },
+      { label: 'VIX', value: 'N/A', delta: '1990~ 시작', deltaCls: 'neutral' },
+      { label: 'VXO (참고)', value: '~150', delta: '극도 패닉', deltaCls: 'down' },
+      { label: 'Fed B/S', value: '~$280bn', delta: 'small era', deltaCls: 'neutral' },
+      { label: '국가부채', value: '$2.4tn', delta: '40% GDP', deltaCls: 'neutral' },
+    ],
+    krMacro: [
+      { label: 'BOK 기준금리', value: 'N/A', delta: '규제금리 시대', deltaCls: 'neutral' },
+      { label: 'CPI (YoY)', value: '3.0%', delta: '안정', deltaCls: 'up' },
+      { label: '실업률', value: '3.1%', delta: '낮음', deltaCls: 'up' },
+      { label: 'GDP (1987)', value: '+12.3%', delta: '고도 성장', deltaCls: 'up' },
+      { label: 'KOSPI (1987.10)', value: '~280', delta: '제한적 영향', deltaCls: 'up' },
+      { label: '외환보유고', value: '$3.6bn', delta: '낮음', deltaCls: 'down' },
+      { label: '무역수지 (1987)', value: '+$10bn 흑자', delta: '플라자합의 후', deltaCls: 'up' },
+    ],
+    currencies: { KRW: 814, JPY: 142, EUR: 0.876, CNY: 3.72, note: 'EUR = DM 대용' },
+    crypto: null,
+    stress: 95,
+    keyEvents: [
+      { date: '10/14 (수)', flag: '🇺🇸', name: 'House voted to limit takeover tax benefits', impact: 'M&A frenzy 종료 우려' },
+      { date: '10/15 (목)', flag: '🇮🇷', name: 'Iran missile attack on US tanker', impact: '지정학 우려' },
+      { date: '10/16 (금)', flag: '🇺🇸', name: 'Dow -4.6% (당시 역대 최대)', impact: '월요일 catalyst' },
+      { date: '10/19 (월)', flag: '🇺🇸', name: 'Black Monday: Dow -22.6%', impact: '단일 일 역대 최대' },
+      { date: '10/20 (화)', flag: '🇺🇸', name: 'Fed 유동성 공급 발표 (Greenspan)', impact: '시장 안정 시작' },
+    ],
+    predictors: [
+      { name: 'Paul Tudor Jones', signal: 'bearish', note: 'Borish의 1929-1987 매핑' },
+    ],
+    note: 'VIX/BTC 부재. 한국은 KOSPI 525(1987.6) → 280대 하락. EUR=DM 대용.',
+  },
+
+  '1997-12-23': {
+    label: '1997.12.23 (화) 한국 IMF — KRW peak',
+    context: 'KRW 1,962 (역대 최저), KOSPI 366, Moody\'s B2 강등. 아시아 외환위기 정점',
+    tickers: {
+      '^GSPC': { p: 953.39, prev: 953.70 },
+      '^IXIC': { p: 1539, prev: 1530 },
+      '^DJI':  { p: 7846, prev: 7758 },
+      '^KS11': { p: 366, prev: 376 },
+      '^N225': { p: 14809, prev: 14843 },
+      '^HSI':  { p: 10723, prev: 10500 },
+      '^VIX':  { p: 30, prev: 28 },
+      '^TNX':  { p: 5.78, prev: 5.74 },
+      'GC=F':  { p: 287, prev: 285 },
+      'CL=F':  { p: 17.50, prev: 17.20 },
+      'BZ=F':  { p: 16.50, prev: 16.20 },
+      'NVDA':  null,
+    },
+    usMacro: [
+      { label: 'Fed Funds Rate', value: '5.50%', delta: '안정', deltaCls: 'neutral' },
+      { label: 'CPI (YoY)', value: '1.7%', delta: 'low', deltaCls: 'up' },
+      { label: 'Unemployment', value: '4.7%', delta: '하락 중', deltaCls: 'up' },
+      { label: 'GDP (Q4 ann.)', value: '+4.5%', delta: '강한 성장', deltaCls: 'up' },
+      { label: '10Y Treasury', value: '5.78%', delta: '하락 중', deltaCls: 'up' },
+      { label: 'VIX', value: '30', delta: 'EM 위기', deltaCls: 'down' },
+      { label: 'Asia spillover', value: '제한적', delta: 'US 강세', deltaCls: 'neutral' },
+      { label: 'Fed B/S', value: '$447bn', delta: 'small', deltaCls: 'neutral' },
+      { label: '국가부채', value: '$5.4tn', delta: '60% GDP', deltaCls: 'neutral' },
+    ],
+    krMacro: [
+      { label: 'BOK 기준금리', value: '25%+ (긴급)', delta: 'IMF 조건', deltaCls: 'down' },
+      { label: 'CPI (YoY)', value: '4.5%', delta: '상승 중', deltaCls: 'down' },
+      { label: '실업률', value: '2.6% → 7.0%', delta: '폭증 시작', deltaCls: 'down' },
+      { label: 'GDP', value: '+5.8% → -5.7%', delta: '침체 진입', deltaCls: 'down' },
+      { label: '외환보유고', value: '$8.9bn', delta: '바닥', deltaCls: 'down' },
+      { label: 'IMF 구제금융 (12.3)', value: '$58bn', delta: '합의', deltaCls: 'neutral' },
+      { label: '재벌 부도', value: '한보→기아→…', delta: 'cascade', deltaCls: 'down' },
+      { label: 'NPL (1997 말)', value: '₩32조 (GDP 7%)', delta: '폭증', deltaCls: 'down' },
+      { label: 'KOSPI', value: '376', delta: '연초 800 대비', deltaCls: 'down' },
+    ],
+    currencies: { KRW: 1962, JPY: 130, EUR: 0.890, CNY: 8.28, note: 'EUR = DM 대용' },
+    crypto: null,
+    stress: 85,
+    keyEvents: [
+      { date: '7/2 (수)', flag: '🇹🇭', name: '태국 바트 페그 포기', impact: '아시아 외환위기 시작' },
+      { date: '10/27', flag: '🇭🇰', name: 'HSI -10.4% (Hong Kong 충격)', impact: '글로벌 spillover' },
+      { date: '11/21 (금)', flag: '🇰🇷', name: '한국 IMF 지원 공식 신청', impact: 'KRW 1,074' },
+      { date: '12/3 (수)', flag: '🇰🇷', name: 'IMF $58bn 합의', impact: '구조조정 시작' },
+      { date: '12/23 (화)', flag: '🇰🇷', name: 'KRW peak 1,962 (역대 최저)', impact: 'Moody\'s B2 강등' },
+    ],
+    predictors: [
+      { name: 'George Soros', signal: 'bearish', note: '동아시아 currency 우려 (1992 ERM 패턴)' },
+    ],
+    note: '단기 외부 부채가 외환보유고의 5배+. 1998.06 회복 시작.',
+  },
+
+  '2000-03-10': {
+    label: '2000.03.10 (금) NASDAQ peak',
+    context: 'NASDAQ 5,048.62 정점. 이후 -78%, 15년 회복 (2015)',
+    tickers: {
+      '^GSPC': { p: 1395.07, prev: 1401.69 },
+      '^IXIC': { p: 5048.62, prev: 5046.86 },
+      '^DJI':  { p: 9928.82, prev: 9847.85 },
+      '^KS11': { p: 829.27, prev: 859.85 },
+      '^N225': { p: 19958.83, prev: 19915 },
+      '^HSI':  { p: 18302, prev: 18120 },
+      '^VIX':  { p: 23.5, prev: 22.8 },
+      '^TNX':  { p: 6.45, prev: 6.50 },
+      'GC=F':  { p: 290, prev: 288 },
+      'CL=F':  { p: 30.20, prev: 30.40 },
+      'BZ=F':  { p: 27.50, prev: 27.60 },
+      'NVDA':  { p: 33, prev: 32, note: 'split-adjusted approx' },
+    },
+    usMacro: [
+      { label: 'Fed Funds Rate', value: '5.85%', delta: '↑ 인상 중', deltaCls: 'down' },
+      { label: 'CPI (YoY)', value: '3.7%', delta: '오르는 중', deltaCls: 'down' },
+      { label: 'Unemployment', value: '4.1%', delta: 'historic low', deltaCls: 'up' },
+      { label: 'GDP (Q1 ann.)', value: '+4.5%', delta: '강세', deltaCls: 'up' },
+      { label: '10Y Treasury', value: '6.45%', delta: 'high', deltaCls: 'neutral' },
+      { label: 'VIX', value: '23.5', delta: '낙관', deltaCls: 'up' },
+      { label: 'NASDAQ Forward P/E', value: '~100x', delta: '거품 정점', deltaCls: 'down' },
+      { label: 'S&P CAPE', value: '44.2', delta: '역대 최고', deltaCls: 'down' },
+      { label: '국가부채', value: '$5.7tn', delta: '57% GDP', deltaCls: 'neutral' },
+    ],
+    krMacro: [
+      { label: 'BOK 기준금리', value: '5.0%', delta: '회복기', deltaCls: 'neutral' },
+      { label: 'CPI (YoY)', value: '1.5%', delta: '안정', deltaCls: 'up' },
+      { label: '실업률', value: '4.3%', delta: 'IMF 후 회복', deltaCls: 'up' },
+      { label: 'GDP', value: '+8.9%', delta: 'V자 회복', deltaCls: 'up' },
+      { label: '외환보유고', value: '$84bn', delta: '회복', deltaCls: 'up' },
+      { label: 'KOSDAQ peak', value: '2,925', delta: '거품 정점', deltaCls: 'down' },
+      { label: 'KOSPI', value: '829', delta: 'IT 주도', deltaCls: 'neutral' },
+      { label: 'IT 비중', value: 'KOSPI의 ~40%', delta: 'IPO 광풍', deltaCls: 'down' },
+    ],
+    currencies: { KRW: 1106, JPY: 105, EUR: 0.960, CNY: 8.28 },
+    crypto: null,
+    stress: 60,
+    keyEvents: [
+      { date: '1/3', flag: '🇺🇸', name: 'AOL-Time Warner 합병 발표 ($165bn)', impact: '거품 정점 신호' },
+      { date: '3/10 (금)', flag: '🇺🇸', name: 'NASDAQ peak 5,048.62', impact: '15년 후 회복' },
+      { date: '3/20', flag: '🇺🇸', name: 'Barron\'s "Burning Fast" 기사', impact: '닷컴 현금 소진 분석' },
+      { date: '4/3', flag: '🇺🇸', name: 'Microsoft 반독점 판결', impact: '빅테크 우려' },
+      { date: '4/14', flag: '🇺🇸', name: 'NASDAQ -9.7% 단일 일', impact: '거품 붕괴 본격' },
+    ],
+    predictors: [
+      { name: 'Warren Buffett', signal: 'bearish', note: '1999 Sun Valley speech: tech 회피' },
+      { name: 'Michael Burry', signal: 'bearish', note: '2000.02.21 Amazon short SF Chronicle' },
+    ],
+    note: '한국은 KOSDAQ 거품 정점 — 새롬기술·다음·인터파크 등. KOSDAQ 1년 후 -83%.',
+  },
+
+  '2008-09-15': {
+    label: '2008.09.15 (월) Lehman Brothers 파산',
+    context: 'S&P -4.7%, Dow -504pt. 1929 이후 최대 금융 시스템 위기. 자산 $639bn 미국 최대 파산',
+    tickers: {
+      '^GSPC': { p: 1192.70, prev: 1251.70 },
+      '^IXIC': { p: 2179.91, prev: 2261.27 },
+      '^DJI':  { p: 10917.51, prev: 11421.99 },
+      '^KS11': { p: 1387, prev: 1477, note: '9/16 종가' },
+      '^N225': { p: 11609, prev: 12214 },
+      '^HSI':  { p: 19388, prev: 19353 },
+      '^VIX':  { p: 31.70, prev: 25.66 },
+      '^TNX':  { p: 3.41, prev: 3.71 },
+      'GC=F':  { p: 785, prev: 765 },
+      'CL=F':  { p: 95.71, prev: 100.99 },
+      'BZ=F':  { p: 92, prev: 95 },
+      'NVDA':  { p: 8.50, prev: 9.20 },
+    },
+    usMacro: [
+      { label: 'Fed Funds Rate', value: '2.00%', delta: '→ 0~0.25% (12월)', deltaCls: 'up' },
+      { label: 'CPI (YoY)', value: '4.9%', delta: '하락 중', deltaCls: 'up' },
+      { label: 'Unemployment', value: '6.1%', delta: '↑ 10%로', deltaCls: 'down' },
+      { label: 'GDP (Q3 ann.)', value: '-0.5%', delta: '침체 진입', deltaCls: 'down' },
+      { label: '10Y Treasury', value: '3.41%', delta: '↓ flight', deltaCls: 'up' },
+      { label: 'VIX', value: '31.7 → 80', delta: '폭등 직전', deltaCls: 'down' },
+      { label: 'TARP (10.3)', value: '$700bn', delta: '구제 통과', deltaCls: 'neutral' },
+      { label: 'Fed B/S', value: '$1.0tn → $2.2tn', delta: 'QE 시작', deltaCls: 'neutral' },
+      { label: '국가부채', value: '$10.0tn', delta: '69% GDP', deltaCls: 'neutral' },
+    ],
+    krMacro: [
+      { label: 'BOK 기준금리', value: '5.25% → 2.0%', delta: '긴급 인하', deltaCls: 'up' },
+      { label: 'CPI (YoY)', value: '5.9%', delta: '오르는 중', deltaCls: 'down' },
+      { label: '실업률', value: '3.2%', delta: '안정→상승', deltaCls: 'down' },
+      { label: 'GDP', value: '+2.8% → +0.7%', delta: '둔화', deltaCls: 'down' },
+      { label: '외환보유고', value: '$264bn → $200bn', delta: '감소', deltaCls: 'down' },
+      { label: '무역수지', value: '-$13bn (2008)', delta: 'IMF 후 첫 적자', deltaCls: 'down' },
+      { label: 'KRW (peak)', value: '1,573 (11.20)', delta: '+57%', deltaCls: 'down' },
+      { label: 'Fed-BOK swap (10.30)', value: '$30bn', delta: '결정적', deltaCls: 'up' },
+      { label: 'KOSPI', value: '1,387 → 938', delta: '-53%', deltaCls: 'down' },
+    ],
+    currencies: { KRW: 1118, JPY: 105, EUR: 0.703, CNY: 6.83 },
+    crypto: null,
+    stress: 92,
+    keyEvents: [
+      { date: '3/16', flag: '🇺🇸', name: 'Bear Stearns JPM 인수 ($2/share)', impact: 'cascade 시작' },
+      { date: '9/7', flag: '🇺🇸', name: 'Fannie Mae·Freddie Mac 정부 인수', impact: 'GSE 위기' },
+      { date: '9/14 (일)', flag: '🇰🇷', name: 'Korea Dev Bank의 Lehman 인수 협상 중단', impact: 'Lehman 운명 결정' },
+      { date: '9/15 (월)', flag: '🇺🇸', name: 'Lehman Chapter 11 ($639bn 자산)', impact: '미국 최대 파산' },
+      { date: '9/16', flag: '🇺🇸', name: 'Fed AIG $85bn 구제', impact: 'systemic 위기' },
+      { date: '9/17', flag: '🇺🇸', name: 'MMF $144bn 인출 (broke the buck)', impact: '머니마켓 위기' },
+      { date: '10/3', flag: '🇺🇸', name: 'TARP $700bn 통과', impact: '본격 구제' },
+      { date: '10/30', flag: '🇰🇷', name: 'Fed-BOK $30bn 통화 스왑', impact: 'KRW 안정' },
+    ],
+    predictors: [
+      { name: 'Michael Burry', signal: 'bearish', note: 'CDS 청산 중 ($725mn 수익)' },
+      { name: 'John Paulson', signal: 'bearish', note: 'CDS short, $15bn 수익 진행' },
+      { name: 'Jeremy Grantham', signal: 'bearish', note: 'GMO 주식 비중 축소 지속' },
+    ],
+    note: '한국은 외환위기 2.0. Fed-BOK $30bn swap이 결정적. 회복 5.5년 (2013.03).',
+  },
+
+  '2011-08-08': {
+    label: '2011.08.08 (월) "Black Monday II" — S&P 강등 첫 거래일',
+    context: 'S&P -6.7%. 1세기 만에 미국 신용등급 강등 (AAA → AA+). 그러나 UST 가격 +35% (역설)',
+    tickers: {
+      '^GSPC': { p: 1119.46, prev: 1199.38 },
+      '^IXIC': { p: 2357.69, prev: 2532.41 },
+      '^DJI':  { p: 10809.85, prev: 11444.61 },
+      '^KS11': { p: 1801, prev: 1943 },
+      '^N225': { p: 8944, prev: 9097 },
+      '^HSI':  { p: 19330, prev: 20946 },
+      '^VIX':  { p: 48.00, prev: 32.00 },
+      '^TNX':  { p: 2.34, prev: 2.56 },
+      'GC=F':  { p: 1720, prev: 1651 },
+      'CL=F':  { p: 81.31, prev: 86.88 },
+      'BZ=F':  { p: 103.74, prev: 109.37 },
+      'NVDA':  { p: 13.50, prev: 14.30 },
+    },
+    usMacro: [
+      { label: 'Fed Funds Rate', value: '0.00-0.25%', delta: 'ZIRP', deltaCls: 'neutral' },
+      { label: 'CPI (YoY)', value: '3.6%', delta: '하락 중', deltaCls: 'up' },
+      { label: 'Unemployment', value: '9.0%', delta: '높음', deltaCls: 'down' },
+      { label: 'GDP (Q2 ann.)', value: '+1.6%', delta: '둔화', deltaCls: 'down' },
+      { label: '10Y Treasury', value: '2.34%', delta: '↓ (역설)', deltaCls: 'up' },
+      { label: 'VIX', value: '48 (peak)', delta: 'spike', deltaCls: 'down' },
+      { label: 'S&P 신용등급', value: 'AAA → AA+', delta: '1세기 최초', deltaCls: 'down' },
+      { label: 'Operation Twist (9.21)', value: '$400bn', delta: 'long bond 매입', deltaCls: 'up' },
+      { label: '국가부채', value: '$14.8tn', delta: '95% GDP', deltaCls: 'down' },
+    ],
+    krMacro: [
+      { label: 'BOK 기준금리', value: '3.25%', delta: '안정', deltaCls: 'neutral' },
+      { label: 'CPI (YoY)', value: '4.7%', delta: '오르는 중', deltaCls: 'down' },
+      { label: '실업률', value: '3.3%', delta: '안정', deltaCls: 'up' },
+      { label: 'GDP', value: '+3.7%', delta: 'GFC 후 회복', deltaCls: 'up' },
+      { label: '외환보유고', value: '$311bn', delta: '강화', deltaCls: 'up' },
+      { label: 'KOSPI', value: '1,801 (저점)', delta: '연초 2,228 대비', deltaCls: 'down' },
+      { label: 'EU 부채위기 영향', value: 'Greek 우려', delta: 'indirect', deltaCls: 'down' },
+    ],
+    currencies: { KRW: 1082, JPY: 78, EUR: 0.705, CNY: 6.43 },
+    crypto: { bitcoin: { usd: 7, change_24h: 5 }, note: 'BTC 초기 — 거래량 미미' },
+    stress: 70,
+    keyEvents: [
+      { date: '7/22', flag: '🇺🇸', name: '부채상한 협상 시작', impact: 'S&P warning' },
+      { date: '8/2', flag: '🇺🇸', name: 'Budget Control Act 합의', impact: '디폴트 회피' },
+      { date: '8/5 (금)', flag: '🇺🇸', name: 'S&P AAA → AA+ 강등 (장 마감 후)', impact: '1세기 최초' },
+      { date: '8/8 (월)', flag: '🇺🇸', name: 'Black Monday II: S&P -6.7%', impact: '시장 패닉' },
+      { date: '8/9', flag: '🇺🇸', name: 'Fed FOMC: ZIRP 2013까지 연장', impact: '시장 안정' },
+      { date: '9/21', flag: '🇺🇸', name: 'Operation Twist 발표 ($400bn)', impact: 'long yield 인하' },
+    ],
+    predictors: [
+      { name: 'Jeremy Grantham', signal: 'cautious', note: 'GMO 7-year forecast 부정' },
+      { name: 'Warren Buffett', signal: 'cautious', note: '인플레 헤지 우려, 그러나 BAC 매수' },
+    ],
+    note: '역설: 신용 강등에도 UST 가격 +35% (글로벌 안전자산 status 확인).',
+  },
+
+  '2020-03-23': {
+    label: '2020.03.23 (월) COVID-19 trough — Fed 무제한 QE',
+    context: 'S&P 2,237 (peak 대비 -34%, 33일 — 역대 최단). Fed 무제한 QE 발표 + CARES Act $2.2tn',
+    tickers: {
+      '^GSPC': { p: 2237.40, prev: 2304.92 },
+      '^IXIC': { p: 6860.67, prev: 6879.52 },
+      '^DJI':  { p: 18591.93, prev: 19173.98 },
+      '^KS11': { p: 1482.46, prev: 1566.15, note: '3/19 저점' },
+      '^N225': { p: 16887, prev: 16552 },
+      '^HSI':  { p: 21696, prev: 22805 },
+      '^VIX':  { p: 61.59, prev: 66.04, note: '3/16 peak 82.69' },
+      '^TNX':  { p: 0.76, prev: 0.85 },
+      'GC=F':  { p: 1549, prev: 1484 },
+      'CL=F':  { p: 23.36, prev: 22.43, note: '4/20 -37 음수' },
+      'BZ=F':  { p: 27.03, prev: 26.98 },
+      'NVDA':  { p: 60, prev: 58, note: 'split-adjusted' },
+    },
+    usMacro: [
+      { label: 'Fed Funds Rate', value: '0.00-0.25%', delta: '525bp 긴급 인하', deltaCls: 'up' },
+      { label: 'CPI (YoY)', value: '1.5%', delta: 'demand collapse', deltaCls: 'neutral' },
+      { label: 'Unemployment', value: '4.4% → 14.7%', delta: '대공황 수준', deltaCls: 'down' },
+      { label: 'GDP (Q1 ann.)', value: '-5.0%', delta: '침체', deltaCls: 'down' },
+      { label: '10Y Treasury', value: '0.76%', delta: 'all-time low', deltaCls: 'up' },
+      { label: 'VIX (3.16 peak)', value: '82.69', delta: 'GFC 이후 최고', deltaCls: 'down' },
+      { label: 'Fed 무제한 QE', value: '3.23 발표', delta: 'unprecedented', deltaCls: 'up' },
+      { label: 'CARES Act (3.27)', value: '$2.2tn', delta: '재정 부양', deltaCls: 'up' },
+      { label: 'Fed B/S', value: '$4.2tn → $7.0tn', delta: '+$3tn', deltaCls: 'neutral' },
+    ],
+    krMacro: [
+      { label: 'BOK 기준금리', value: '0.75% → 0.50%', delta: '긴급 인하', deltaCls: 'up' },
+      { label: 'CPI (YoY)', value: '1.0%', delta: '낮음', deltaCls: 'neutral' },
+      { label: '실업률', value: '4.2%', delta: '오르는 중', deltaCls: 'down' },
+      { label: 'GDP (Q1)', value: '-1.3%', delta: '침체', deltaCls: 'down' },
+      { label: '외환보유고', value: '$400bn', delta: '강화', deltaCls: 'up' },
+      { label: 'Fed-BOK swap (3.19)', value: '$60bn', delta: '재개', deltaCls: 'up' },
+      { label: '동학개미운동', value: '시작', delta: '개인 대거 진입', deltaCls: 'up' },
+      { label: 'KOSPI 저점 (3.19)', value: '1,439', delta: '연초 2,277 대비 -37%', deltaCls: 'down' },
+    ],
+    currencies: { KRW: 1275, JPY: 110, EUR: 0.928, CNY: 7.09 },
+    crypto: { bitcoin: { usd: 6500, change_24h: -8 }, ethereum: { usd: 130, change_24h: -10 } },
+    stress: 95,
+    keyEvents: [
+      { date: '3/9 (월)', flag: '🇺🇸', name: 'Black Monday I: S&P -7.79%', impact: 'Level-1 circuit breaker' },
+      { date: '3/11', flag: '🌐', name: 'WHO 팬데믹 선언', impact: '글로벌 확산 인정' },
+      { date: '3/12', flag: '🇺🇸', name: 'Black Thursday: S&P -9.99%', impact: '1987 이후 최악' },
+      { date: '3/15', flag: '🇺🇸', name: 'Fed 100bp 인하 + QE $700bn', impact: '비상 조치' },
+      { date: '3/16 (월)', flag: '🇺🇸', name: 'Black Monday II: S&P -12.93%', impact: '역대 최대 단일 일' },
+      { date: '3/19', flag: '🇰🇷', name: 'Fed-BOK swap $60bn 재개', impact: 'KRW 안정 시작' },
+      { date: '3/23 (월)', flag: '🇺🇸', name: 'Fed 무제한 QE 발표', impact: 'COVID 저점' },
+      { date: '3/27', flag: '🇺🇸', name: 'CARES Act $2.2tn', impact: '재정 부양' },
+    ],
+    predictors: [
+      { name: 'Ray Dalio', signal: 'cautious', note: '"Cash is trash" 후 V자 회복 예측' },
+      { name: 'Bill Ackman', signal: 'bearish→bullish', note: '$2.6bn CDS 수익 후 long 전환' },
+    ],
+    note: '회복 5개월 (8.18) — 역대 최단. 후폭풍: 2022 인플레 9.1%.',
+  },
+
+  '2024-08-05': {
+    label: '2024.08.05 (월) Yen Carry Unwind',
+    context: 'Nikkei -12.4% (1987 이후 일본 최악 단일 일). BOJ 0.25% 인상 + 약한 NFP 트리거',
+    tickers: {
+      '^GSPC': { p: 5186.33, prev: 5346.56 },
+      '^IXIC': { p: 16200.08, prev: 16776.16 },
+      '^DJI':  { p: 38703.27, prev: 39737.26 },
+      '^KS11': { p: 2441.55, prev: 2676.19 },
+      '^N225': { p: 31458.42, prev: 35909.70 },
+      '^HSI':  { p: 16698, prev: 16945 },
+      '^VIX':  { p: 38.57, prev: 23.39, note: '장중 65 peak' },
+      '^TNX':  { p: 3.78, prev: 3.79 },
+      'GC=F':  { p: 2410, prev: 2462 },
+      'CL=F':  { p: 73, prev: 76 },
+      'BZ=F':  { p: 76, prev: 79 },
+      'NVDA':  { p: 100.45, prev: 107.27 },
+    },
+    usMacro: [
+      { label: 'Fed Funds Rate', value: '5.25-5.50%', delta: 'peak', deltaCls: 'neutral' },
+      { label: 'CPI (YoY)', value: '3.0%', delta: '하락 중', deltaCls: 'up' },
+      { label: 'Unemployment (7월)', value: '4.3%', delta: '↑ +0.2pp (Sahm 트리거)', deltaCls: 'down' },
+      { label: 'GDP (Q2 ann.)', value: '+2.8%', delta: '강한', deltaCls: 'up' },
+      { label: '10Y Treasury', value: '3.78%', delta: '↓ flight', deltaCls: 'up' },
+      { label: 'VIX', value: '38.6 (장중 65)', delta: 'spike', deltaCls: 'down' },
+      { label: 'BOJ 정책금리', value: '0.25%', delta: '7.31 surprise 인상', deltaCls: 'down' },
+      { label: 'USD/JPY (peak→trough)', value: '162 (7.3) → 144', delta: '-11%', deltaCls: 'up' },
+      { label: 'Yen Carry 규모 (추정)', value: '~$1tn', delta: 'unwind 가속', deltaCls: 'down' },
+    ],
+    krMacro: [
+      { label: 'BOK 기준금리', value: '3.50%', delta: 'paused', deltaCls: 'neutral' },
+      { label: 'CPI (YoY)', value: '2.4%', delta: '안정', deltaCls: 'up' },
+      { label: '실업률', value: '2.8%', delta: '안정', deltaCls: 'up' },
+      { label: 'GDP (Q2)', value: '+2.3%', delta: '안정', deltaCls: 'up' },
+      { label: '가계부채/GDP', value: '92.0%', delta: '세계 #2', deltaCls: 'down' },
+      { label: '외환보유고', value: '$413bn', delta: '안정', deltaCls: 'up' },
+      { label: 'KOSPI (8.5 종가)', value: '2,441.55', delta: '-8.8% 단일 일', deltaCls: 'down' },
+      { label: 'KRW (8.5)', value: '1,374', delta: '+15% YTD', deltaCls: 'down' },
+    ],
+    currencies: { KRW: 1374, JPY: 144, EUR: 0.917, CNY: 7.16 },
+    crypto: { bitcoin: { usd: 53700, change_24h: -10 }, ethereum: { usd: 2360, change_24h: -22 } },
+    stress: 75,
+    keyEvents: [
+      { date: '7/31 (수)', flag: '🇯🇵', name: 'BOJ 0.25% 인상 (서프라이즈)', impact: 'Yen Carry unwind 시작' },
+      { date: '8/1', flag: '🇺🇸', name: 'Fed FOMC: 인하 시그널', impact: 'rate diff 축소 가속' },
+      { date: '8/2 (금)', flag: '🇺🇸', name: 'NFP 약함 (114K vs 175K 예상)', impact: 'Sahm rule 트리거' },
+      { date: '8/5 (월)', flag: '🇯🇵', name: 'Nikkei -12.4% (1987 이후 최악)', impact: '글로벌 cascade' },
+      { date: '8/5', flag: '🇰🇷', name: 'KOSPI -8.8%, sidecar 발동', impact: '한국 시장 충격' },
+      { date: '8/7 (수)', flag: '🇯🇵', name: 'BOJ dovish 발언 (Uchida)', impact: 'V자 회복 시작' },
+    ],
+    predictors: [
+      { name: 'Jeremy Grantham', signal: 'bearish', note: 'superbubble 경고 지속' },
+      { name: 'Warren Buffett', signal: 'cautious', note: 'Apple 비중 50% → 30% 축소 시작' },
+    ],
+    note: '2일 V자 회복. 그러나 carry trade 재구축 → 2026 risk.',
+  },
+};
+
+let currentMode = 'current';
+
+// === RENDER MACRO TABLE ===
+function renderMacroTable(tbodyId, rows) {
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+  tbody.innerHTML = rows.map(r => `
+    <tr>
+      <td class="label">${r.label}</td>
+      <td class="value">${r.value}</td>
+      <td class="delta ${r.deltaCls || 'neutral'}">${r.delta}</td>
+    </tr>
+  `).join('');
+}
+
+// === APPLY HISTORICAL SNAPSHOT ===
+function applyHistorical(key) {
+  const snap = SNAPSHOTS[key];
+  if (!snap) return;
+  currentMode = key;
+  document.body.classList.add('historical-mode');
+
+  // Update banner
+  document.getElementById('mode-banner-title').textContent = snap.label;
+  document.getElementById('mode-banner-context').textContent = ' — ' + snap.context;
+
+  // Disable refresh button
+  const btn = document.getElementById('refresh-btn');
+  btn.disabled = true;
+  btn.textContent = '↻ (역사 모드)';
+
+  // Update last-update text
+  document.getElementById('last-update').textContent = '역사 시점: ' + snap.label;
+
+  // Render historical tickers
+  const tickerGrid = document.getElementById('ticker-grid');
+  tickerGrid.innerHTML = TICKERS.map(t => {
+    const td = snap.tickers[t.symbol];
+    if (!td) {
+      return `
+        <div class="ticker" style="opacity: 0.5;">
+          <div class="symbol">${t.short}</div>
+          <div class="name">${t.name}</div>
+          <div class="price" style="font-size: 12px; color: var(--muted);">당시 미존재</div>
+          <div class="change neutral">—</div>
+        </div>
+      `;
+    }
+    const change = ((td.p - td.prev) / td.prev) * 100;
+    const isUp = change > 0;
+    const cls = isUp ? 'up' : (change < 0 ? 'down' : 'neutral');
+    const arrow = isUp ? '↑' : (change < 0 ? '↓' : '—');
+    const decimals = t.kind === 'rate' ? 2 : (td.p > 1000 ? 0 : 2);
+    return `
+      <div class="ticker">
+        <div class="symbol">${t.short}</div>
+        <div class="name">${t.name}</div>
+        <div class="price">${fmtNumber(td.p, decimals)}</div>
+        <div class="change ${cls}">${arrow} ${fmtPct(change)}</div>
+      </div>
+    `;
+  }).join('');
+
+  // Render macro tables
+  renderMacroTable('us-macro-tbody', snap.usMacro);
+  renderMacroTable('kr-macro-tbody', snap.krMacro);
+
+  // Render currencies
+  const curEl = document.getElementById('currency-list');
+  curEl.innerHTML = CURRENCIES.map(c => {
+    let val = snap.currencies[c.code];
+    if (val === undefined || val === null) {
+      return `
+        <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+          <span style="font-weight: 500;">${c.flag} ${c.label}</span>
+          <span style="color: var(--muted); font-size: 10px;">N/A</span>
+        </div>
+      `;
+    }
+    if (c.inverted) val = 1 / val;
+    const decimals = c.code === 'KRW' || c.code === 'JPY' ? 1 : 4;
+    return `
+      <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+        <span style="font-weight: 500;">${c.flag} ${c.label}</span>
+        <span style="font-weight: 600; font-variant-numeric: tabular-nums;">${val.toFixed(decimals)}</span>
+      </div>
+    `;
+  }).join('');
+
+  // Render crypto
+  const cryptoEl = document.getElementById('crypto-list');
+  if (!snap.crypto) {
+    cryptoEl.innerHTML = `
+      <div style="color: var(--muted); font-size: 11px; padding: 8px 4px; text-align: center;">
+        당시 BTC/ETH 미존재<br>
+        <span style="font-size: 10px;">(BTC 2009.01 출시, ETH 2015.07 출시)</span>
+      </div>
+    `;
+  } else {
+    cryptoEl.innerHTML = CRYPTOS.map(c => {
+      const coin = snap.crypto[c.id];
+      if (!coin) {
+        return `
+          <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border);">
+            <div><div style="font-weight: 600;">${c.name}</div><div style="font-size: 10px; color: var(--muted);">${c.display}</div></div>
+            <div style="font-size: 10px; color: var(--muted);">N/A</div>
+          </div>
+        `;
+      }
+      const change = coin.change_24h || 0;
+      const isUp = change > 0;
+      const arrow = isUp ? '↑' : '↓';
+      const cls = isUp ? 'up' : 'down';
+      return `
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--border);">
+          <div>
+            <div style="font-weight: 600;">${c.name}</div>
+            <div style="font-size: 10px; color: var(--muted);">${c.display}</div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-weight: 600; font-variant-numeric: tabular-nums;">$${coin.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+            <div class="change ${cls}" style="font-size: 10px;">${arrow} ${fmtPct(change, 1)}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Update stress dial
+  updateStress(null, snap.stress);
+
+  // Replace calendar with key events
+  const calEl = document.getElementById('calendar-list');
+  const calBadge = document.getElementById('calendar-badge');
+  calBadge.textContent = '당시 사건';
+  calBadge.className = 'badge static';
+  calEl.innerHTML = snap.keyEvents.map(ev => `
+    <div style="display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--card); border: 1px solid var(--border); border-radius: 4px;">
+      <div style="min-width: 62px; font-size: 10px; color: var(--muted);">
+        <div style="font-weight: 600; color: var(--text);">${ev.date}</div>
+      </div>
+      <div style="font-size: 13px;">${ev.flag}</div>
+      <div style="flex: 1; min-width: 0;">
+        <div style="font-weight: 500; color: var(--text);">${ev.name}</div>
+        <div style="font-size: 10px; color: var(--muted); font-style: italic;">→ ${ev.impact}</div>
+      </div>
+    </div>
+  `).join('');
+
+  // Replace predictors with historical predictors at that time
+  const predEl = document.getElementById('predictor-list');
+  predEl.innerHTML = snap.predictors.map(p => `
+    <div class="predictor-row">
+      <div class="predictor-name">${p.name} <span style="color: var(--muted); font-size: 10px;">· ${p.note}</span></div>
+      <div class="predictor-signal signal-${p.signal.replace(/→.+/, '').trim()}">${p.signal === 'bearish' ? 'Bear' : p.signal === 'cautious' ? 'Caut' : 'Mixed'}</div>
+    </div>
+  `).join('') + `
+    <div style="margin-top: 8px; font-size: 10px; color: var(--muted); font-style: italic; border-top: 1px solid var(--border); padding-top: 6px;">
+      ${snap.note || ''}
+    </div>
+  `;
+}
+
+// === APPLY CURRENT (LIVE) MODE ===
+function applyCurrent() {
+  currentMode = 'current';
+  document.body.classList.remove('historical-mode');
+
+  // Restore refresh button
+  const btn = document.getElementById('refresh-btn');
+  btn.disabled = false;
+  btn.textContent = '↻ 갱신';
+
+  // Restore macro tables
+  renderMacroTable('us-macro-tbody', CURRENT_US_MACRO);
+  renderMacroTable('kr-macro-tbody', CURRENT_KR_MACRO);
+
+  // Restore predictors and stress points
+  renderPredictors();
+  renderStressPoints();
+
+  // Restore calendar badge
+  document.getElementById('calendar-badge').textContent = 'LIVE';
+  document.getElementById('calendar-badge').className = 'badge live';
+
+  // Re-fetch live data
+  refreshAll();
+}
+
+// === Wire up time travel buttons ===
+document.querySelectorAll('.time-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.time-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const snap = btn.dataset.snapshot;
+    if (snap === 'current') {
+      applyCurrent();
+    } else {
+      applyHistorical(snap);
+    }
+  });
+});
+
+// === Initial render ===
+renderMacroTable('us-macro-tbody', CURRENT_US_MACRO);
+renderMacroTable('kr-macro-tbody', CURRENT_KR_MACRO);
+refreshAll();
+
+// 자동 갱신 비활성화 — 우측 상단 ↻ 갱신 버튼으로 수동 갱신
+</script>
+
+</body>
+</html>
